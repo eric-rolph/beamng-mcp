@@ -28,7 +28,7 @@ dependencies = [
   "httpx>=0.28,<1",
   "mcp[cli]>=1.28.1,<2",
   "numpy>=1.26,<3",
-  "pillow>=11.3,<13",
+  "pillow>=12.2,<14",
   "platformdirs>=4.3,<5",
   "pydantic>=2.10,<3",
   "websockets>=16.1,<17",
@@ -39,7 +39,7 @@ vision = [
   "opencv-python-headless>=4.11,<5",
   "onnxruntime-gpu>=1.22,<1.27",
   "torch>=2.8,<3",
-  "transformers>=4.53,<5",
+  "transformers>=4.53,<6",
 ]
 dev = [
   # The giant_props headless gates run each mod's REAL generated runtime.lua
@@ -52,8 +52,8 @@ dev = [
   # the author's machine.
   "lupa>=2.8,<3",
   "mypy>=1.15,<2",
-  "pytest>=8.3,<9",
-  "pytest-asyncio>=0.25,<1",
+  "pytest>=9.0.3,<10",
+  "pytest-asyncio>=0.25,<2",
   "pytest-cov>=6,<7",
   # Pinned to a formatter-stable minor: the format gate is only meaningful
   # when CI and every workstation resolve the SAME formatter. The open
@@ -75,12 +75,12 @@ beamng-mcp = "beamng_mcp.cli:main"
 
 [tool.uv.sources]
 torch = [
-  { index = "pytorch-cu128", marker = "sys_platform == 'win32'" },
+  { index = "pytorch-cu130", marker = "sys_platform == 'win32'" },
 ]
 
 [[tool.uv.index]]
-name = "pytorch-cu128"
-url = "https://download.pytorch.org/whl/cu128"
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.hatch.build.targets.wheel]
