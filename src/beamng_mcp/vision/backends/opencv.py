@@ -160,7 +160,7 @@ class OpenCVLaneBackend:
         left_segments: list[tuple[int, int, int, int, float]] = []
         right_segments: list[tuple[int, int, int, int, float]] = []
         if lines is not None:
-            for raw_line in lines[:, 0, :]:
+            for raw_line in np.asarray(lines).reshape(-1, 4):
                 x1, y1, x2, y2 = (int(value) for value in raw_line)
                 dx = x2 - x1
                 dy = y2 - y1
