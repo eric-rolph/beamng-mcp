@@ -253,9 +253,7 @@ def convex_hull(points: list[Vec]) -> list[Tri]:
     unique = sorted({(float(p[0]), float(p[1]), float(p[2])) for p in points})
     if len(unique) < 4:
         return []
-    scale = max(
-        max(p[i] for p in unique) - min(p[i] for p in unique) for i in range(3)
-    )
+    scale = max(max(p[i] for p in unique) - min(p[i] for p in unique) for i in range(3))
     if scale <= 0:
         return []
     # visibility is tested as a DISTANCE to the face plane, not as the raw triple product:
@@ -283,8 +281,13 @@ def convex_hull(points: list[Vec]) -> list[Tri]:
         verts = list(quad)
         centre = tuple(sum(p[i] for p in quad) / 4.0 for i in range(3))
         faces = [
-            f if _dot(_cross(_sub(verts[f[1]], verts[f[0]]), _sub(verts[f[2]], verts[f[0]])),
-                      _sub(verts[f[0]], centre)) > 0 else (f[0], f[2], f[1])
+            f
+            if _dot(
+                _cross(_sub(verts[f[1]], verts[f[0]]), _sub(verts[f[2]], verts[f[0]])),
+                _sub(verts[f[0]], centre),
+            )
+            > 0
+            else (f[0], f[2], f[1])
             for f in faces
         ]
         for point in cloud:

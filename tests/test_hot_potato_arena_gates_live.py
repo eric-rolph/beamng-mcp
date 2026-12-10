@@ -226,7 +226,6 @@ def _diff_pixels(a: Path, b: Path, threshold: float = 6.0) -> dict[str, Any]:
 def _amber_pixels(path: Path) -> int:
     """Pixels in the halo/tether/firework amber band: exposure-tolerant, unlike a raw frame diff."""
 
-
     rgb = _rgb(path)
     red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     mask = (red > 140) & (red - blue > 55) & (green > 0.42 * red) & (green < 0.88 * red)
@@ -286,7 +285,6 @@ def _tint_bbox(on: Path, off: Path, threshold: float = 12.0) -> dict[str, Any]:
 
 def _tint_pixels(with_path: Path, without_path: Path, threshold: float = 25.0) -> int:
     """Pixels whose red-minus-blue chroma rose by more than the threshold (bead / firework witnesses)."""
-
 
     a, b = _rgb(with_path), _rgb(without_path)
     delta = (a[..., 0] - a[..., 2]) - (b[..., 0] - b[..., 2])

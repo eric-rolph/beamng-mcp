@@ -550,8 +550,8 @@ def facet_texels(patch: np.ndarray, cut: np.ndarray, spec: dict) -> np.ndarray |
     high, low = patch.max(axis=2), patch.min(axis=2)
     with np.errstate(invalid="ignore", divide="ignore"):
         saturation = np.where(high > 1.0, (high - low) / np.maximum(high, 1e-6), 0.0)
-    reject |= covered & (high > 255.0 * float(params["bright"])) & (
-        saturation < float(params["sat"])
+    reject |= (
+        covered & (high > 255.0 * float(params["bright"])) & (saturation < float(params["sat"]))
     )
     # The same scan's BACKDROP: near-black shards that the `offcolour` cut keeps because they
     # are off-colour.  r3 already dilates foliage colour over the feathered rim; these are
@@ -1664,9 +1664,7 @@ def audit_tree(level_root: Path, settings: dict | None = None) -> dict:
             raise TextureError(f"{key}: the tree is missing {colour_rel} or {opacity_rel}")
         colour = np.asarray(Image.open(colour_path).convert("RGB"))
         opacity = np.asarray(Image.open(opacity_path).convert("L"))
-        cells = audit_cells(
-            colour, opacity, material["grid"], int(material["alphaRef"]), settings
-        )
+        cells = audit_cells(colour, opacity, material["grid"], int(material["alphaRef"]), settings)
         materials.append(
             {
                 "key": key,
@@ -1741,7 +1739,9 @@ def cook(
             for spec in specs:
                 cooked_sources.add(f"{spec['cc0']}:{spec.get('prefix', '')}{spec.get('mask')}")
         rejected = [
-            row for row in prior.get("rejected_islands", []) if row.get("source") not in cooked_sources
+            row
+            for row in prior.get("rejected_islands", [])
+            if row.get("source") not in cooked_sources
         ] + rejected
         albedo = {**prior.get("albedo", {}), **albedo}
     out = {

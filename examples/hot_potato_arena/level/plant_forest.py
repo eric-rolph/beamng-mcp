@@ -418,12 +418,8 @@ def _mesh_occupancy(vertices: np.ndarray, faces: np.ndarray, n: int = OCCUPANCY_
         a0, a1, a2 = v0[start:stop][keep], v1[start:stop][keep], v2[start:stop][keep]
         d = det[start:stop][keep][None, :]
         px, py = qx[:, None], qy[:, None]
-        l1 = (
-            (a1[:, 1] - a2[:, 1]) * (px - a2[:, 0]) + (a2[:, 0] - a1[:, 0]) * (py - a2[:, 1])
-        ) / d
-        l2 = (
-            (a2[:, 1] - a0[:, 1]) * (px - a2[:, 0]) + (a0[:, 0] - a2[:, 0]) * (py - a2[:, 1])
-        ) / d
+        l1 = ((a1[:, 1] - a2[:, 1]) * (px - a2[:, 0]) + (a2[:, 0] - a1[:, 0]) * (py - a2[:, 1])) / d
+        l2 = ((a2[:, 1] - a0[:, 1]) * (px - a2[:, 0]) + (a0[:, 0] - a2[:, 0]) * (py - a2[:, 1])) / d
         l3 = 1.0 - l1 - l2
         hit = (l1 >= 0.0) & (l2 >= 0.0) & (l3 >= 0.0)
         if not hit.any():
@@ -737,9 +733,7 @@ def enforce_solid_keepout(
         shape = shapes[name]
 
         def clear_both(spot, row=row, name=name, shape=shape) -> bool:
-            trial = dict(
-                row, x=round(spot[0], 4), y=round(spot[1], 4), z=round(spot[2], 4)
-            )
+            trial = dict(row, x=round(spot[0], 4), y=round(spot[1], 4), z=round(spot[2], 4))
             return not field.swallows(name, shape, trial, -1)
 
         probe = np.array([[row["x"], row["y"], row["z"] + SOLID_LIFT_M]])
@@ -859,9 +853,7 @@ def _replacement_point(masks, cells, rng, sampler, field, species, accept=None):
         if not len(cand_x):
             continue
         if need > fs.CAMERA_KEEPOUT_M:
-            eye = np.min(
-                [np.hypot(cand_x - px, cand_y - py) for px, py in CAMERA_EYES], axis=0
-            )
+            eye = np.min([np.hypot(cand_x - px, cand_y - py) for px, py in CAMERA_EYES], axis=0)
             cand_x, cand_y = cand_x[eye >= need], cand_y[eye >= need]
             if not len(cand_x):
                 continue

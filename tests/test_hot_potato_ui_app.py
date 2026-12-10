@@ -46,9 +46,7 @@ def _spec():
 
 def test_app_json_is_a_valid_app_manifest():
     manifest = json.loads(
-        (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.json").read_text(
-            encoding="utf-8"
-        )
+        (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.json").read_text(encoding="utf-8")
     )
     # The fields the game's UI app scanner actually reads (stock app.json
     # shape: simpleGear et al.).
@@ -66,9 +64,7 @@ def test_app_json_is_a_valid_app_manifest():
     # "interactive" earns the mouse badge for the literal strings
     # yes/required. "preserveSpace" appears nowhere in the game source and
     # is gone.
-    assert manifest.get("category") in {
-        "Dashboard", "Telemetry", "General", "Gameplay", "Debug"
-    }
+    assert manifest.get("category") in {"Dashboard", "Telemetry", "General", "Gameplay", "Debug"}
     assert manifest.get("isAuxiliary") is False
     assert manifest.get("interactive") in {"yes", "required"}
     assert "preserveSpace" not in manifest
@@ -104,9 +100,7 @@ def test_the_directive_injects_only_angular_builtins():
     # instantiation and the placed app renders as an empty box. Working mod
     # apps (jump-button) use the bare global. So: every DI token in the
     # directive's annotation array must be an Angular built-in ($-prefixed).
-    app_js = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js").read_text(
-        encoding="utf-8"
-    )
+    app_js = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js").read_text(encoding="utf-8")
     # v2.5: EVERY directive in the file (hotPotatoTuner, hptSlider, whatever
     # comes next) lives under the same law, not just the panel itself.
     matches = re.findall(r"directive\('(\w+)',\s*\[(.*?)function", app_js, re.S)
@@ -182,7 +176,9 @@ console.log(JSON.stringify({ ok: true, templateUrl: ddo.templateUrl }));
     app_js = MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js"
     result = subprocess.run(
         [node, str(harness), str(app_js)],
-        capture_output=True, text=True, timeout=30,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert result.returncode == 0, result.stderr
     verdict = json.loads(result.stdout.strip())
@@ -193,9 +189,7 @@ console.log(JSON.stringify({ ok: true, templateUrl: ddo.templateUrl }));
 def test_app_html_has_one_root_element_for_replace_true():
     # replace:true requires exactly one root element; Angular throws at
     # $compile otherwise and the placed app renders blank.
-    html = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.html").read_text(
-        encoding="utf-8"
-    )
+    html = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.html").read_text(encoding="utf-8")
 
     class RootCounter(HTMLParser):
         def __init__(self) -> None:
@@ -225,9 +219,7 @@ def test_shipped_hud_layout_puts_the_app_in_the_layouts_list():
     # and mod zips overlay that VFS root. Shipping this file means the
     # player picks "Hot Potato" from the layouts list they already found,
     # instead of digging through a layout's Add App browser.
-    raw = (
-        MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "hot_potato.uilayout.json"
-    ).read_bytes()
+    raw = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "hot_potato.uilayout.json").read_bytes()
     assert b"\r" not in raw, "layout file must ship LF-only"
     layout = json.loads(raw.decode("utf-8"))
     assert layout["title"] == "Hot Potato"
@@ -249,8 +241,12 @@ def test_shipped_hud_layout_puts_the_app_in_the_layouts_list():
     # the game's freeroam.uilayout.json) — a typo'd appName renders as a
     # dead placeholder box in game.
     stock = {
-        "damageApp", "tacho2", "simplePowertrainControl", "inputHints",
-        "topLeftApps", "topCenterApps",
+        "damageApp",
+        "tacho2",
+        "simplePowertrainControl",
+        "inputHints",
+        "topLeftApps",
+        "topCenterApps",
     }
     assert set(apps) - {"hotPotatoTuner"} <= stock
     # And the staging law covers it: it must ride SHIP_ROOT_ASSETS to
@@ -275,21 +271,15 @@ def test_controls_obey_the_measured_1_5_8_shell_laws():
     # Both fixes were proven interactively against the game's own
     # angular.js 1.5.8 (drag -> number box tracks + engine gets a Number;
     # enum click -> applies and highlights) before this gate pinned them.
-    html = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.html").read_text(
-        encoding="utf-8"
-    )
-    app_js = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js").read_text(
-        encoding="utf-8"
-    )
-    assert "<select" not in html, (
-        "native select popups do not render in the game's offscreen CEF"
-    )
+    html = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.html").read_text(encoding="utf-8")
+    app_js = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js").read_text(encoding="utf-8")
+    assert "<select" not in html, "native select popups do not render in the game's offscreen CEF"
     for tag in re.findall(r"<input[^>]*type=\"range\"[^>]*>", html):
         assert "hpt-slider" in tag, f"a range input bypasses hptSlider: {tag}"
         assert "ng-model" not in tag, (
             f"ng-model on a range input is a string-writer under 1.5.8: {tag}"
         )
-    assert "hpt-slider=\"control\"" in html
+    assert 'hpt-slider="control"' in html
     assert re.search(r"directive\('hptSlider'", app_js), (
         "the hand-rolled slider binding vanished from app.js"
     )
@@ -300,12 +290,9 @@ def test_controls_obey_the_measured_1_5_8_shell_laws():
 
 
 def test_every_hook_the_panel_calls_exists_in_the_shipped_runtime():
-    app_js = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js").read_text(
-        encoding="utf-8"
-    )
+    app_js = (MOD_DIR / "assets" / "ui" / "hotPotatoTuner" / "app.js").read_text(encoding="utf-8")
     runtime = (
-        MOD_DIR / "mod" / "lua" / "ge" / "extensions" / "ericrolph_hot_potato"
-        / "runtime.lua"
+        MOD_DIR / "mod" / "lua" / "ge" / "extensions" / "ericrolph_hot_potato" / "runtime.lua"
     ).read_text(encoding="utf-8")
     # The doubled extension name is load-bearing: BeamNG doubles literal
     # underscores when it resolves lua/ge/extensions paths.
@@ -316,9 +303,7 @@ def test_every_hook_the_panel_calls_exists_in_the_shipped_runtime():
     assert "hotPotatoGetOptionSchema" in hooks, (
         "the panel no longer builds itself from the schema hook"
     )
-    assert "hotPotatoGetStats" in hooks, (
-        "the HUD readout no longer polls the stats hook"
-    )
+    assert "hotPotatoGetStats" in hooks, "the HUD readout no longer polls the stats hook"
     for hook in sorted(hooks):
         assert f"{hook} = function" in runtime, (
             f"app.js calls {hook} but the shipped runtime does not export it"

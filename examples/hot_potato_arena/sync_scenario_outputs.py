@@ -371,7 +371,9 @@ def _check_obstacle_row(row: dict[str, Any], where: str) -> None:
             f"[{OBSTACLE_R_MIN}, {OBSTACLE_R_MAX}]: {row}"
         )
     if rp < OBSTACLE_RP_FLOOR:
-        raise SyncError(f"{where}: obstacle rp below the runtime's {OBSTACLE_RP_FLOOR} floor: {row}")
+        raise SyncError(
+            f"{where}: obstacle rp below the runtime's {OBSTACLE_RP_FLOOR} floor: {row}"
+        )
     if rp > r:
         raise SyncError(f"{where}: obstacle rp exceeds its own keep-out r: {row}")
 

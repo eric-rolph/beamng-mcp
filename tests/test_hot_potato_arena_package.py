@@ -676,9 +676,7 @@ def test_distribution_builder_refuses_an_unexpected_mod_file(tmp_path: Path) -> 
         destination = staged / Path(relative)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(MOD_ROOT / Path(relative), destination)
-    (staged / Path(SCENARIO_RELATIVE) / "notes.txt").write_text(
-        "must not ship\n", encoding="utf-8"
-    )
+    (staged / Path(SCENARIO_RELATIVE) / "notes.txt").write_text("must not ship\n", encoding="utf-8")
     with pytest.raises(DistributionError, match=r"notes\.txt"):
         build_distribution(tmp_path / "out", mod_root=staged)
     assert not (tmp_path / "out" / ZIP_NAME).exists()
