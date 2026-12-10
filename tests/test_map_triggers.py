@@ -408,7 +408,7 @@ async def test_runtime_trigger_event_page_rejects_coercion_and_mismatched_owners
 
 
 def test_runtime_curated_surface_contains_exactly_six_trigger_tools() -> None:
-    assert len(TOOL_NAMES) == 57
+    assert len(TOOL_NAMES) == 66
     assert [name for name in TOOL_NAMES if name.startswith("map_trigger_")] == [
         "map_trigger_create",
         "map_trigger_get",

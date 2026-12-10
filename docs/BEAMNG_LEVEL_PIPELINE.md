@@ -162,3 +162,46 @@ Each row is something this repo measured on the engine. **The measured column is
 * `textureLength` on the shelf road is 12 m against a stock median of 4; check it for stretching
   through the road's tighter radii.
 * The hidden-DecalRoad trick (§6) is the concrete route to AI traffic on the canyon road.
+
+---
+
+## 11. Measured Large-Scale GIS & Multi-District Level Laws (Black Bear Pass & Telluride)
+
+Additional engine laws measured on retail BeamNG DX12 (`8192×8192` Torque3D v9 `.ter`, `600k+`
+`forest4.json` items, `660+` town parcels) and codified in `beamng://contracts/level-realism/v1`
+and the offline `level_*` MCP QA tools:
+
+* **Packaging (`ZIP_STORED`):** Pack multi-GB level archives uncompressed (`ZIP_STORED`, level 0).
+  `.dds`, `.cdae`, and `.ogg` assets are already compressed; `ZIP_DEFLATED` adds load stalls and
+  disk churn with negligible size reduction.
+* **Welded `Colmesh-1` vs. per-triangle tetrahedra:** Never extrude open drivable road/ford
+  surfaces into disconnected per-triangle tetrahedra — internal triangle walls snag compliant
+  tires at 2 kHz (`4–7×` vertical load spikes halting 0-damage vehicles). Use continuous welded
+  `Colmesh-1` surfaces and enforce `0` `Performance: Mesh is using visible collision` warnings.
+* **Static LODs & `nulldetail<N>`:** Un-LOD'd static cliff/town kits collapse frame rates even on
+  high-end GPUs (`7–12 FPS` vs. `90–103 FPS` with calibrated `LOD0..LOD2` + `nulldetail<N>` and
+  multiplane LOD2 foliage imposters).
+* **Foliage anti-shimmer bounds:** Active trees/grass shimmer temporally at distance when raw
+  `.png` leaf textures, `dynamicCubemap: true`, bright `specular > 0.25`, missing
+  `useAnisotropic: true`, or aggressive `managedItemData.json` `detailFreq > 2.2` / `detailAmp > 0.08`
+  remain active. Verify with locked static-camera (`camera motion == 0`) temporal flicker analysis.
+* **Roof-edge z-fighting:** Under wide `visibleDistance` / low `nearClip` depth ratios, setting
+  `doubleSided: true` on roof materials or leaving `< 20 mm` coplanar roof/eave overlays triggers
+  severe mid-distance flicker. Keep roof materials single-sided (`doubleSided: false`) and raise
+  `nearClip` conservatively (`~0.28 m` verified cockpit-safe).
+* **Waterfall UV scroll sign:** On meshes where `dV/dZ < 0`, `scrollDir = [0, -1]` satisfies
+  `scrollDir.y * (dV/dZ) > 0` and flows **downhill**; flipping to `[0, +1]` reverses falls uphill.
+  Confirm visually with static-camera multi-frame optical flow (`downwardFraction >= 0.70`).
+* **Terrain edits & `forest4.json` contact:** Whenever `.ter` heightfields are despiked or graded,
+  clamp cumulative deltas against an immutable reference `.ter`, protect building/bridge foundations
+  with a `>= 20 m` zero-carve buffer, and shift `forest4.json` items on modified 3×3 cells by the
+  exact terrain delta (`new_z = orig_z + (cand_ter_z - orig_ter_z)`) to preserve author burial
+  offsets (`level_forest_contact_audit`).
+* **Lossless pruning & BeamNG autoload dirs:** Preserve `groundModels/`, `dynamicAudioEmitters/`,
+  `art/sounds/`, `*.dae.asset.json` companions, and dynamic directories referenced in `.lua` scripts
+  when auditing or pruning unused files (`level_asset_lint`).
+* **DX12 `beamng.log` qualification boundary:** Require `0` errors across all 7 pre-shutdown
+  categories (`device_removed/hung`, `d3d12`, `vertex/index arena`, `texture`, `material/shader`,
+  `flexmesh/dae`, `lua`) and `0` `Visible Mesh` collision warnings before `TOTAL onExit()`.
+  `D3D12MA_Empty` unfreed-allocation lines occurring strictly after `TOTAL onExit()` are benign
+  engine teardown notices (`level_dx12_log_audit`).

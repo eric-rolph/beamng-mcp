@@ -166,6 +166,27 @@ likewise calls out test-type/object-bound mismatches as a common cause of missed
 | `softbody_mod_build` | Convert to canonical `beamng-structure-v1`, apply reviewed mass/material/mechanism policy, compile deterministic JBeam/configuration metadata, consume the slot, and transactionally commit the bundle |
 | `softbody_mod_validate` | Recompile an assembled bundle from embedded provenance and compare every generated file and hash |
 
+## Offline level & DX12 log QA (read-only)
+
+| Tool | Purpose |
+| --- | --- |
+| `level_ter_audit` | Read Torque3D v9 `.ter` heightfields and audit `DecalRoad` longitudinal spikes, cross-slopes, hover gaps, flank slopes, and protected structure counts offline without launching BeamNG |
+| `level_forest_contact_audit` | Stream `*.forest4.json` NDJSON items to verify terrain contact, relative Z-delta alignment against an optional reference archive, anti-tamper count/XY invariants, and tree-vs-building overlaps |
+| `level_asset_lint` | Fast offline lint over unpacked level directories or `.zip` archives checking `ZIP_STORED` media packing, missing level-local refs (protecting autoload & Lua dirs), raw `.png` rock/foliage materials, `doubleSided` roofs, foliage shimmer bounds, `Sim::createObject` name collisions, `.dae` LOD/`Colmesh` nodes, and optional dead-asset bloat estimates |
+| `level_dx12_log_audit` | Parse `beamng.log` split cleanly at `TOTAL onExit()` across all 7 pre-shutdown DX12/graphics/Lua error counters, `Visible Mesh` collision warnings, peak `partData` GB, and post-exit `D3D12MA_Empty` teardown notices |
+
+## Live native visual QA, A/B comparison & Blender TSStatic level handoff
+
+| Tool | Purpose |
+| --- | --- |
+| `native_capture_bookmarks` | Capture dual-lighting (`0.995` midday / `0.795` low sun) screenshots across bounded camera bookmarks (`pos` + `look_at`/`rot`) via official MCP, saving PNGs, a labeled contact sheet, and CV CG-tell metrics inside workspace artifacts while restoring UI and TOD cleanly |
+| `native_visual_motion_audit` | Lock a static camera pose via official MCP and capture a sequential frame burst for `shimmer` (`PASS_CALM` second-derivative flicker) or `waterfall_flow` (downhill vs. uphill vertical motion direction) verification |
+| `level_visual_ab_compare` | Compare confined before/after level images (`workspace_artifact` or `audit_root`), computing luminance SSIM, diff metrics, side-by-side `3.5×` diff PNG, split-wipe HTML5 review, and optional sealed blind A/B key JSON |
+| `level_static_handoff_create` | Create an expiring, one-use Blender peer-MCP inbox for static level `TSStatic` (`.dae`) authoring separate from the JBeam soft-body contract, returning verbatim `blender_execute_code` |
+| `level_static_handoff_validate` | Verify a staged `beamng-level-static-handoff-v1` `.dae` and manifest: SHA-256 integrity, welded `Colmesh-1` (zero disconnected tetrahedra), `nulldetail<N>` LODs, UV anisotropy ceiling, `source_license` provenance, semantic `/levels/<level>/art/<asset>/` rebasing, and anti-shimmer/roof material laws |
+
+All four tools are path-confined (`workspace_mod`, `workspace_artifact`, read-only `installed_mod_zip` inside the detected BeamNG user folder, or explicitly configured `workspace.allowed_audit_roots`) and never mutate game files.
+
 The Blender and BeamNG servers are peers; the MCP client executes the exact generated runner
 through Blender MCP by passing the returned `blender_execute_code` verbatim, not by reconstructing
 code from `blender_runner_path`. The BeamNG tools never accept arbitrary source paths,
@@ -225,6 +246,8 @@ Resources:
 - `beamng://autonomy`
 - `beamng://jobs/{job_id}`
 - `beamng://authoring/softbody/v1`
+- `beamng://contracts/level-realism/v1`
+- `beamng://authoring/level-static/v1`
 
 Job resources expose the same `stage` and `cancellable` state as the job tools.
 
@@ -233,4 +256,6 @@ Prompts:
 - `inspect_current_scene`
 - `build_and_test_mod`
 - `build_softbody_mod`
+- `audit_level_mod`
+- `author_level_static_asset`
 - `cautious_autonomous_run`

@@ -41,8 +41,11 @@ from .models import (
 )
 from .services.autonomy import AutonomyService
 from .services.jobs import JobContext, JobManager
+from .services.level_qa import LevelQAService
+from .services.level_static_handoff import LevelStaticHandoffService
 from .services.mods import ModWorkspace
 from .services.structural import StructuralModService
+from .services.visual_qa import NativeVisualQAService
 
 T = TypeVar("T")
 TRIGGER_HANDLE_ADAPTER = TypeAdapter(TriggerHandle)
@@ -122,6 +125,15 @@ TOOL_NAMES = [
     "softbody_handoff_validate",
     "softbody_mod_build",
     "softbody_mod_validate",
+    "level_ter_audit",
+    "level_forest_contact_audit",
+    "level_asset_lint",
+    "level_dx12_log_audit",
+    "level_visual_ab_compare",
+    "level_static_handoff_create",
+    "level_static_handoff_validate",
+    "native_capture_bookmarks",
+    "native_visual_motion_audit",
     "job_get",
     "job_list",
     "job_cancel",
@@ -160,6 +172,9 @@ class Runtime:
         self.native = NativeMCPClient(self.settings.native_mcp)
         self.mods = ModWorkspace(self.settings.workspace)
         self.structural = StructuralModService(self.mods)
+        self.level_qa = LevelQAService(self.settings, self.mods)
+        self.visual_qa = NativeVisualQAService(self.settings, self.native, self.mods)
+        self.level_static = LevelStaticHandoffService(self.mods)
         self.jobs = JobManager()
         self._lease_task: asyncio.Task[None] | None = None
         self._lease_id: str | None = None

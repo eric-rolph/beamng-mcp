@@ -74,10 +74,12 @@ point can also be used immediately through a standard MCP client.
 
 ## What is included
 
-- 66 typed MCP tools across simulator, scenario, traffic, environment, vehicle, sensor, map, Lua,
-  mod, soft-body authoring, job, and autonomous-driving domains.
-- Read-only MCP resources for status, vehicles, jobs, autonomy, and the soft-body authoring
-  contract, plus guided workflow prompts.
+- 75 typed MCP tools across simulator, scenario, traffic, environment, vehicle, sensor, map, Lua,
+  mod, soft-body authoring, offline level/DX12 QA, live native visual QA, Blender `TSStatic` level
+  handoff, job, and autonomous-driving domains.
+- Read-only MCP resources for status, vehicles, jobs, autonomy, the soft-body authoring contract,
+  the level-realism contract (`beamng://contracts/level-realism/v1`), and the `TSStatic` level
+  authoring contract (`beamng://authoring/level-static/v1`), plus guided workflow prompts.
 - A loopback-only GELua WebSocket server with a per-install secret, bounded messages and queues,
   correlation IDs, heartbeats, an explicit method allowlist, and no dynamic Lua evaluation.
 - Vehicle control, native AI, deterministic stepping, scenario creation, road-network queries,

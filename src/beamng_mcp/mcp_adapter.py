@@ -19,6 +19,25 @@ from starlette.responses import JSONResponse
 
 from .config import Settings
 from .errors import BeamNGMCPError, SafetyInterlockError
+from .level_qa_models import (
+    LevelAssetLintRequest,
+    LevelAssetLintResult,
+    LevelDx12LogAuditRequest,
+    LevelDx12LogAuditResult,
+    LevelForestContactAuditRequest,
+    LevelForestContactAuditResult,
+    LevelStaticHandoff,
+    LevelStaticHandoffRequest,
+    LevelStaticHandoffValidation,
+    LevelTerAuditRequest,
+    LevelTerAuditResult,
+    LevelVisualABCompareRequest,
+    LevelVisualABCompareResult,
+    NativeCaptureBookmarksRequest,
+    NativeCaptureBookmarksResult,
+    NativeVisualMotionAuditRequest,
+    NativeVisualMotionAuditResult,
+)
 from .models import (
     AutonomyStart,
     AutonomyStatus,
@@ -65,6 +84,8 @@ from .native_models import (
 )
 from .runtime import Runtime
 from .services.jbeam import MATERIAL_CATALOG_VERSION, MATERIAL_PRESETS
+from .services.level_qa import build_level_realism_contract
+from .services.level_static_handoff import build_level_static_contract
 from .structural_models import (
     AssetStage,
     AssetStageRequest,
@@ -807,6 +828,79 @@ def create_mcp_server(
 
     @mcp.tool(annotations=READ_ONLY)
     @tool_guard
+    async def level_ter_audit(request: LevelTerAuditRequest) -> LevelTerAuditResult:
+        """Audit a Torque3D v9 .ter heightfield and DecalRoad physics offline."""
+
+        return await _to_thread(app_runtime.level_qa.audit_terrain_and_roads, request)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @tool_guard
+    async def level_forest_contact_audit(
+        request: LevelForestContactAuditRequest,
+    ) -> LevelForestContactAuditResult:
+        """Audit forest4.json prop contact against terrain, reference .ter deltas, and buildings."""
+
+        return await _to_thread(app_runtime.level_qa.audit_forest_contact, request)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @tool_guard
+    async def level_asset_lint(request: LevelAssetLintRequest) -> LevelAssetLintResult:
+        """Run offline BeamNG level asset, ZIP_STORED, shimmer, roof z-fight, and LOD lint."""
+
+        return await _to_thread(app_runtime.level_qa.audit_level_assets, request)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @tool_guard
+    async def level_dx12_log_audit(request: LevelDx12LogAuditRequest) -> LevelDx12LogAuditResult:
+        """Audit beamng.log pre-shutdown DX12 errors, Visible Mesh warnings, and teardown lines."""
+
+        return await _to_thread(app_runtime.level_qa.audit_dx12_log, request)
+
+    @mcp.tool(annotations=ACTION)
+    @tool_guard
+    async def native_capture_bookmarks(
+        request: NativeCaptureBookmarksRequest,
+    ) -> NativeCaptureBookmarksResult:
+        """Capture dual-lighting bookmark screenshots and CV CG-tell checks via official MCP."""
+
+        return await app_runtime.visual_qa.capture_bookmarks(request)
+
+    @mcp.tool(annotations=ACTION)
+    @tool_guard
+    async def native_visual_motion_audit(
+        request: NativeVisualMotionAuditRequest,
+    ) -> NativeVisualMotionAuditResult:
+        """Run locked static-camera shimmer (PASS_CALM) or waterfall flow-direction audit."""
+
+        return await app_runtime.visual_qa.visual_motion_audit(request)
+
+    @mcp.tool(annotations=ACTION)
+    @tool_guard
+    async def level_visual_ab_compare(
+        request: LevelVisualABCompareRequest,
+    ) -> LevelVisualABCompareResult:
+        """Compare before/after level images with SSIM, diff strip, and split-wipe HTML review."""
+
+        return await _to_thread(app_runtime.visual_qa.visual_ab_compare, request)
+
+    @mcp.tool(annotations=ACTION)
+    @tool_guard
+    async def level_static_handoff_create(
+        request: LevelStaticHandoffRequest,
+    ) -> LevelStaticHandoff:
+        """Create a one-use Blender peer-MCP inbox for a static level TSStatic (.dae) asset."""
+
+        return await _to_thread(app_runtime.level_static.create_handoff, request)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @tool_guard
+    async def level_static_handoff_validate(slot_id: str) -> LevelStaticHandoffValidation:
+        """Validate a staged Blender TSStatic .dae, Colmesh-1, LODs, UVs, and texture provenance."""
+
+        return await _to_thread(app_runtime.level_static.validate_handoff, slot_id)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @tool_guard
     async def job_get(job_id: str) -> JobInfo:
         """Read one job's status, current stage, cancellability, result, and error."""
 
@@ -903,6 +997,18 @@ def create_mcp_server(
             sort_keys=True,
         )
 
+    @mcp.resource("beamng://contracts/level-realism/v1", mime_type="application/json")
+    def level_realism_contract_resource() -> str:
+        """Return versioned BeamNG level authoring, engine-law, and visual critic contracts."""
+
+        return json.dumps(build_level_realism_contract(), indent=2, sort_keys=True)
+
+    @mcp.resource("beamng://authoring/level-static/v1", mime_type="application/json")
+    def level_static_contract_resource() -> str:
+        """Return versioned Blender peer-MCP TSStatic level authoring schema and rules."""
+
+        return json.dumps(build_level_static_contract(), indent=2, sort_keys=True)
+
     @mcp.prompt()
     def inspect_current_scene() -> str:
         return (
@@ -936,6 +1042,33 @@ def create_mcp_server(
             "actuator-limit, reset, reload, and log checks pass. v1 requires one connected cage; "
             "use a manually reviewed/v2 multi-part assembly for disconnected crusher plates or "
             "other mechanism bodies."
+        )
+
+    @mcp.prompt()
+    def audit_level_mod(target_name: str, source: str = "workspace_mod") -> str:
+        return (
+            f"Run a read-only offline and post-boot QA audit on level {target_name!r} "
+            f"(source={source!r}). Read resource beamng://contracts/level-realism/v1 first. "
+            "Call level_asset_lint (with include_prune_estimate=true), level_ter_audit, and "
+            "level_forest_contact_audit before launching BeamNG. After a live DX12 run, call "
+            "level_dx12_log_audit to verify 0 pre-shutdown errors across all 7 counters and 0 "
+            "Visible Mesh collision warnings, and pair dual-light native_capture_bookmarks + "
+            "native_visual_motion_audit (shimmer / waterfall_flow) against the 6 critic pillars."
+        )
+
+    @mcp.prompt()
+    def author_level_static_asset(
+        mod_name: str, level_name: str, asset_name: str, goal: str
+    ) -> str:
+        return (
+            f"Author static BeamNG level asset {asset_name!r} for level {level_name!r} in mod "
+            f"{mod_name!r}: {goal}. Read beamng://authoring/level-static/v1 first. Author clean "
+            "metric Z-up geometry in Blender with multi-tier LODs, nulldetail<N>, a continuous "
+            "welded Colmesh-1 (zero per-triangle tetrahedra), UV anisotropy <= 2.5x, single-sided "
+            "roof materials, mipmapped .dds textures for rock/foliage, and explicit source_license "
+            "provenance. Call level_static_handoff_create, execute its returned "
+            "blender_execute_code verbatim through Blender MCP, then call "
+            "level_static_handoff_validate and stop on any error."
         )
 
     @mcp.prompt()

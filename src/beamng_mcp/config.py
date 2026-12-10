@@ -145,6 +145,7 @@ class WorkspaceSettings(BaseModel):
     max_structural_beams: int = Field(default=4096, ge=6, le=4096)
     max_structural_triangles: int = Field(default=2048, ge=4, le=2048)
     max_structural_actuators: int = Field(default=128, ge=0, le=256)
+    allowed_audit_roots: list[Path] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def default_artifacts(self) -> WorkspaceSettings:
