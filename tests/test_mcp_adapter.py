@@ -19,13 +19,22 @@ async def test_mcp_exposes_curated_typed_surface(tmp_path: Path) -> None:
     mcp, runtime = create_mcp_server(settings)
     tools = await mcp.list_tools()
     names = {tool.name for tool in tools}
-    assert len(tools) == 57
+    assert len(tools) == 75
     assert {
         "simulator_connect",
         "mod_validate",
         "softbody_handoff_create",
         "softbody_mod_build",
         "softbody_mod_validate",
+        "level_ter_audit",
+        "level_forest_contact_audit",
+        "level_asset_lint",
+        "level_dx12_log_audit",
+        "level_visual_ab_compare",
+        "level_static_handoff_create",
+        "level_static_handoff_validate",
+        "native_capture_bookmarks",
+        "native_visual_motion_audit",
         "map_trigger_create",
         "map_trigger_get",
         "map_trigger_update",
@@ -94,10 +103,25 @@ async def test_mcp_exposes_curated_typed_surface(tmp_path: Path) -> None:
     assert "request" in softbody_build.inputSchema["required"]
     resources = await mcp.list_resources()
     prompts = await mcp.list_prompts()
-    assert len(resources) == 4
-    assert len(prompts) == 4
+    assert len(resources) == 6
+    assert len(prompts) == 6
     assert any(str(resource.uri) == "beamng://authoring/softbody/v1" for resource in resources)
+    assert any(str(resource.uri) == "beamng://contracts/level-realism/v1" for resource in resources)
+    assert any(str(resource.uri) == "beamng://authoring/level-static/v1" for resource in resources)
     assert any(prompt.name == "build_softbody_mod" for prompt in prompts)
+    assert any(prompt.name == "audit_level_mod" for prompt in prompts)
+    assert any(prompt.name == "author_level_static_asset" for prompt in prompts)
+    for qa_name in (
+        "level_ter_audit",
+        "level_forest_contact_audit",
+        "level_asset_lint",
+        "level_dx12_log_audit",
+        "level_static_handoff_validate",
+    ):
+        qa_tool = next(tool for tool in tools if tool.name == qa_name)
+        assert qa_tool.annotations is not None
+        assert qa_tool.annotations.readOnlyHint is True
+        assert qa_tool.annotations.destructiveHint is False
     await runtime.shutdown()
 
 

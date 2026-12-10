@@ -15,6 +15,7 @@ from pydantic import TypeAdapter
 from . import __version__
 from .adapters.beamngpy_adapter import BeamNGpyAdapter
 from .adapters.lua_bridge import LuaBridgeClient
+from .adapters.native_mcp import NATIVE_TOOL_NAMES, NativeMCPClient
 from .autodetect import Installation, detect_installation
 from .config import Settings
 from .errors import SafetyInterlockError
@@ -40,8 +41,11 @@ from .models import (
 )
 from .services.autonomy import AutonomyService
 from .services.jobs import JobContext, JobManager
+from .services.level_qa import LevelQAService
+from .services.level_static_handoff import LevelStaticHandoffService
 from .services.mods import ModWorkspace
 from .services.structural import StructuralModService
+from .services.visual_qa import NativeVisualQAService
 
 T = TypeVar("T")
 TRIGGER_HANDLE_ADAPTER = TypeAdapter(TriggerHandle)
@@ -121,6 +125,15 @@ TOOL_NAMES = [
     "softbody_handoff_validate",
     "softbody_mod_build",
     "softbody_mod_validate",
+    "level_ter_audit",
+    "level_forest_contact_audit",
+    "level_asset_lint",
+    "level_dx12_log_audit",
+    "level_visual_ab_compare",
+    "level_static_handoff_create",
+    "level_static_handoff_validate",
+    "native_capture_bookmarks",
+    "native_visual_motion_audit",
     "job_get",
     "job_list",
     "job_cancel",
@@ -156,8 +169,12 @@ class Runtime:
             extensions=["beamng_mcp/bridge"] if self.settings.lua.token is not None else None,
         )
         self.lua = LuaBridgeClient(self.settings.lua)
+        self.native = NativeMCPClient(self.settings.native_mcp)
         self.mods = ModWorkspace(self.settings.workspace)
         self.structural = StructuralModService(self.mods)
+        self.level_qa = LevelQAService(self.settings, self.mods)
+        self.visual_qa = NativeVisualQAService(self.settings, self.native, self.mods)
+        self.level_static = LevelStaticHandoffService(self.mods)
         self.jobs = JobManager()
         self._lease_task: asyncio.Task[None] | None = None
         self._lease_id: str | None = None
@@ -261,6 +278,11 @@ class Runtime:
             )
         if not simulator_status.connected:
             limitations.append("BeamNGpy tools require simulator_connect")
+        limitations.append(
+            "Native tools use the running game's official MCP independently of BeamNGpy/Lua "
+            "connection mode; call native_status to probe that endpoint. Retail builds without "
+            "tech_techCore cannot use the BeamNGpy launch path."
+        )
         if not lua_status.connected:
             limitations.append("Live map mutations require the installed and loaded GELua bridge")
         if not self.settings.workspace.allow_persistent_map_edits:
@@ -297,7 +319,7 @@ class Runtime:
             beamngpy_connected=simulator_status.connected,
             lua_connected=lua_status.connected,
             beamngpy_officially_supported=simulator_status.tech_enabled is True,
-            tools=TOOL_NAMES,
+            tools=TOOL_NAMES + NATIVE_TOOL_NAMES,
             limitations=limitations,
         )
 
