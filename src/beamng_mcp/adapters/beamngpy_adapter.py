@@ -7,6 +7,7 @@ import math
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
@@ -83,6 +84,9 @@ class BeamNGpyAdapter:
         self._lifecycle_lock = asyncio.Lock()
         self._closed = False
         self._connected = False
+        self._tech_enabled: bool | None = None
+        self._supports_get_states = True
+        self._reading_sequence = 0
         self._last_error: str | None = None
 
     async def _call(self, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -246,6 +250,8 @@ class BeamNGpyAdapter:
 
         self._connected = False
         self._bng = bng
+        self._tech_enabled = None
+        self._supports_get_states = True
         self._vehicles.clear()
         self._sensors.clear()
         self._pending_sensors.clear()
@@ -254,6 +260,8 @@ class BeamNGpyAdapter:
     def _forget_connection(self) -> None:
         self._connected = False
         self._bng = None
+        self._tech_enabled = None
+        self._supports_get_states = True
         self._vehicles.clear()
         self._sensors.clear()
         self._pending_sensors.clear()
@@ -469,6 +477,7 @@ class BeamNGpyAdapter:
                 raise SimulatorConnectionError(
                     "BeamNGpy tech_enabled() returned an invalid capability value"
                 )
+            self._tech_enabled = tech_enabled
             version = await self._call(self._read_game_version, bng)
         return ConnectionStatus(
             connected=self._connected,
@@ -791,26 +800,66 @@ class BeamNGpyAdapter:
             },
         )
 
+    async def _is_retail_drive(self, bng: BeamNGpy) -> bool:
+        if self._tech_enabled is not None:
+            return self._tech_enabled is False
+        tech_enabled_fn = getattr(bng, "tech_enabled", None)
+        if not callable(tech_enabled_fn):
+            return False
+        previous_error = self._last_error
+        try:
+            capability = await self._call(tech_enabled_fn)
+        except Exception:
+            self._last_error = previous_error
+            return False
+        self._last_error = previous_error
+        if isinstance(capability, bool):
+            self._tech_enabled = capability
+            return capability is False
+        return False
+
+    async def _poll_builtin_vehicle_states(
+        self,
+        vehicle_ids: list[str],
+        *,
+        batch_error: SimulatorConnectionError | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        states: dict[str, dict[str, Any]] = {}
+        try:
+            for vehicle_id in vehicle_ids:
+                vehicle = await self._vehicle(vehicle_id)
+                await self._call(vehicle.sensors.poll, "state")
+                state = vehicle.sensors.data.get("state", {})
+                states[vehicle_id] = dict(state) if isinstance(state, dict) else {}
+        except Exception as fallback_error:
+            if batch_error is not None:
+                raise batch_error from fallback_error
+            raise
+        return states
+
     async def _vehicle_states(self, vehicle_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Use the batch Tech API, falling back to each vehicle's built-in State sensor."""
 
         if not vehicle_ids:
             return {}
         bng = self._require()
-        try:
-            return await self._call(bng.vehicles.get_states, vehicle_ids)
-        except SimulatorConnectionError as batch_error:
-            states: dict[str, dict[str, Any]] = {}
+        if self._supports_get_states:
             try:
-                for vehicle_id in vehicle_ids:
-                    vehicle = await self._vehicle(vehicle_id)
-                    await self._call(vehicle.sensors.poll, "state")
-                    state = vehicle.sensors.data.get("state", {})
-                    states[vehicle_id] = dict(state) if isinstance(state, dict) else {}
-            except Exception as fallback_error:
-                raise batch_error from fallback_error
-            self._last_error = None
-            return states
+                return await self._call(bng.vehicles.get_states, vehicle_ids)
+            except SimulatorConnectionError as batch_error:
+                states = await self._poll_builtin_vehicle_states(
+                    vehicle_ids, batch_error=batch_error
+                )
+                cause = batch_error.__cause__
+                if (
+                    not isinstance(cause, ConnectionError)
+                    and type(cause).__name__ != "BNGDisconnectedError"
+                    and await self._is_retail_drive(bng)
+                ):
+                    self._supports_get_states = False
+                self._last_error = None
+                return states
+        return await self._poll_builtin_vehicle_states(vehicle_ids)
 
     async def vehicle_state(self, vehicle_id: str) -> VehicleInfo:
         bng = self._require()
@@ -1193,13 +1242,24 @@ class BeamNGpyAdapter:
             raise SimulatorConnectionError(f"Camera {name!r} returned no colour frame")
         return np.asarray(colour.convert("RGB"), dtype=np.uint8)
 
+    def _unique_artifact_path(self, stem: str, suffix: str) -> Path:
+        candidate = self.artifacts / f"{stem}{suffix}"
+        counter = 1
+        while candidate.exists():
+            candidate = self.artifacts / f"{stem}-{counter}{suffix}"
+            counter += 1
+        return candidate
+
     def _serialize_reading(self, name: str, raw: Any) -> tuple[dict[str, Any], list[str]]:
         self.artifacts.mkdir(parents=True, exist_ok=True)
+        self._reading_sequence += 1
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S_%fZ")
+        capture_tag = f"{stamp}-{self._reading_sequence:06d}"
         artifacts: list[str] = []
 
         def convert(value: Any, key: str) -> Any:
             if isinstance(value, Image.Image):
-                path = self.artifacts / f"{name}-{key}.png"
+                path = self._unique_artifact_path(f"{name}-{capture_tag}-{key}", ".png")
                 value.save(path)
                 artifacts.append(str(path))
                 return {
@@ -1211,7 +1271,7 @@ class BeamNGpyAdapter:
             if isinstance(value, np.ndarray):
                 if value.size <= 4096:
                     return value.tolist()
-                path = self.artifacts / f"{name}-{key}.npy"
+                path = self._unique_artifact_path(f"{name}-{capture_tag}-{key}", ".npy")
                 np.save(path, value, allow_pickle=False)
                 artifacts.append(str(path))
                 return {
