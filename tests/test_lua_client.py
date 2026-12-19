@@ -1228,3 +1228,109 @@ async def test_lua_bridge_requires_negotiated_protocol_before_authentication() -
             assert client.status().authenticated is False
         finally:
             await client.close()
+
+
+@pytest.mark.asyncio
+async def test_lua_bridge_heartbeat_uses_configured_or_derived_interval() -> None:
+    ping_events = 0
+    enough_pings = asyncio.Event()
+
+    async def handler(websocket) -> None:
+        nonlocal ping_events
+        async for raw in websocket:
+            request = json.loads(raw)
+            if request["method"] == "ping":
+                ping_events += 1
+                if ping_events >= 3:
+                    enough_pings.set()
+            is_cap = request["method"] == "capabilities"
+            result = {"methods": ["ping"]} if is_cap else {"pong": True}
+            await websocket.send(
+                json.dumps(
+                    {
+                        "schema": BRIDGE_SCHEMA,
+                        "id": request["id"],
+                        "type": "response",
+                        "method": request["method"],
+                        "result": result,
+                    }
+                )
+            )
+
+    derived_client = LuaBridgeClient(
+        LuaSettings(token=SecretStr("secret" * 8), heartbeat_timeout_seconds=2.0)
+    )
+    assert derived_client._heartbeat_interval_seconds() == 0.5
+
+    async with serve(handler, "127.0.0.1", 0, subprotocols=[BRIDGE_SUBPROTOCOL]) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = LuaBridgeClient(
+            LuaSettings(
+                url=f"ws://127.0.0.1:{port}",
+                token=SecretStr("secret" * 8),
+                heartbeat_interval_seconds=0.05,
+                heartbeat_timeout_seconds=0.2,
+            )
+        )
+        try:
+            await client.connect()
+            await asyncio.wait_for(enough_pings.wait(), timeout=1.0)
+            assert client.status().connected is True
+            assert client.status().authenticated is True
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+async def test_lua_bridge_stalled_send_times_out_and_closes_socket_without_wedging_heartbeat() -> (
+    None
+):
+    send_entered = asyncio.Event()
+    release_send = asyncio.Event()
+
+    class StalledSocket:
+        def __init__(self) -> None:
+            self.close_calls = 0
+
+        async def send(self, _encoded: str) -> None:
+            send_entered.set()
+            await release_send.wait()
+
+        async def close(self) -> None:
+            self.close_calls += 1
+
+    async def idle_reader() -> None:
+        await asyncio.Event().wait()
+
+    client = LuaBridgeClient(
+        LuaSettings(
+            token=SecretStr("secret" * 8),
+            request_timeout_seconds=0.08,
+            heartbeat_interval_seconds=0.02,
+            heartbeat_timeout_seconds=0.2,
+        )
+    )
+    stalled_ws = StalledSocket()
+    reader = asyncio.create_task(idle_reader())
+    client._ws = stalled_ws  # type: ignore[assignment]
+    client._reader_task = reader
+    client._authenticated = True
+    heartbeat = asyncio.create_task(client._heartbeat_loop(stalled_ws))  # type: ignore[arg-type]
+    client._heartbeat_task = heartbeat
+
+    try:
+        # Heartbeat sends ping first and stalls on ws.send; concurrent call waiting on _send_lock
+        # must also time out instead of wedging forever, and close the uncertain socket.
+        await asyncio.wait_for(send_entered.wait(), timeout=0.5)
+        with pytest.raises(LuaBridgeError, match="timed out"):
+            await asyncio.wait_for(client.call("telemetry.snapshot"), timeout=0.5)
+
+        await asyncio.wait_for(heartbeat, timeout=0.5)
+        assert stalled_ws.close_calls == 1
+        assert client.status().connected is False
+        assert client.status().authenticated is False
+        assert "timed out" in (client.status().last_error or "")
+    finally:
+        release_send.set()
+        await asyncio.gather(heartbeat, reader, return_exceptions=True)
+        await client.close()

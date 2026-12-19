@@ -373,3 +373,167 @@ async def test_native_simulation_respects_autonomy_interlock(
         assert invalid.isError
         assert len(requests) == before
     await runtime.shutdown()
+
+
+async def test_native_client_reuses_persistent_http_client_and_closes_on_aclose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[httpx.AsyncClient] = []
+    requests: list[dict[str, Any]] = []
+
+    def route(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body)
+        if body["method"] == "initialize":
+            result: dict[str, Any] = {
+                "serverInfo": {"name": "beamng-game", "version": "1.0.0"},
+                "protocolVersion": "2025-11-25",
+            }
+        elif body["method"] == "notifications/initialized":
+            return httpx.Response(202)
+        elif body["method"] == "tools/list":
+            result = {"tools": [{"name": name} for name in sorted(SUPPORTED_ACTIONS)]}
+        else:
+            result = {"isError": False, "content": [{"type": "text", "text": "{}"}]}
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": result})
+
+    original = httpx.AsyncClient
+
+    def tracking_client(**kwargs: Any) -> httpx.AsyncClient:
+        assert kwargs["trust_env"] is False
+        assert kwargs["follow_redirects"] is False
+        instance = original(transport=httpx.MockTransport(route), **kwargs)
+        created.append(instance)
+        return instance
+
+    monkeypatch.setattr(httpx, "AsyncClient", tracking_client)
+    client = NativeMCPClient(NativeMCPSettings())
+    assert created == []
+
+    await client.status()
+    await client.inspect(NativeSnapshot(action="get_status"))
+    await client.health()
+
+    assert len(created) == 1
+    assert created[0].is_closed is False
+    assert [r["method"] for r in requests].count("initialize") == 1
+
+    await client.aclose()
+    assert created[0].is_closed is True
+    assert client._client is None
+    assert client._initialized is False
+
+    # Idempotent second close and lazy recreate after close.
+    await client.aclose()
+    await client.inspect(NativeSnapshot(action="get_status"))
+    assert len(created) == 2
+    assert [r["method"] for r in requests].count("initialize") == 2
+    await client.aclose()
+
+
+@pytest.mark.parametrize("failure_kind", ["connect_error", "timeout", "http_503", "jsonrpc_error"])
+async def test_native_client_resets_session_and_reinitializes_on_failure(
+    monkeypatch: pytest.MonkeyPatch, failure_kind: str
+) -> None:
+    requests: list[dict[str, Any]] = []
+    created: list[httpx.AsyncClient] = []
+    state = {"fail_next_call": False}
+
+    def route(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        requests.append(body)
+        if body["method"] == "initialize":
+            return httpx.Response(
+                200,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": body["id"],
+                    "result": {
+                        "serverInfo": {"name": "beamng-game", "version": "1.0.0"},
+                        "protocolVersion": "2025-11-25",
+                    },
+                },
+            )
+        if body["method"] == "notifications/initialized":
+            return httpx.Response(202)
+        if state["fail_next_call"]:
+            state["fail_next_call"] = False
+            if failure_kind == "connect_error":
+                raise httpx.ConnectError("connection refused", request=request)
+            if failure_kind == "timeout":
+                raise httpx.ReadTimeout("timed out", request=request)
+            if failure_kind == "http_503":
+                return httpx.Response(503)
+            return httpx.Response(
+                200,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": body["id"],
+                    "error": {"code": -32002, "message": "not initialized"},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "jsonrpc": "2.0",
+                "id": body["id"],
+                "result": {"isError": False, "content": [{"type": "text", "text": '{"ok": true}'}]},
+            },
+        )
+
+    original = httpx.AsyncClient
+
+    def tracking_client(**kwargs: Any) -> httpx.AsyncClient:
+        instance = original(transport=httpx.MockTransport(route), **kwargs)
+        created.append(instance)
+        return instance
+
+    monkeypatch.setattr(httpx, "AsyncClient", tracking_client)
+    client = NativeMCPClient(NativeMCPSettings())
+    try:
+        first = await client.inspect(NativeSnapshot(action="get_status"))
+        assert first["data"] == {"ok": True}
+        assert client._initialized is True
+
+        state["fail_next_call"] = True
+        with pytest.raises(NativeMCPError):
+            await client.inspect(NativeSnapshot(action="get_status"))
+        assert client._initialized is False
+
+        recovered = await client.inspect(NativeSnapshot(action="get_status"))
+        assert recovered["data"] == {"ok": True}
+        assert client._initialized is True
+        assert len(created) == 1
+        assert [r["method"] for r in requests] == [
+            "initialize",
+            "notifications/initialized",
+            "tools/call",
+            "tools/call",
+            "initialize",
+            "notifications/initialized",
+            "tools/call",
+        ]
+    finally:
+        await client.aclose()
+
+
+async def test_runtime_shutdown_closes_native_http_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from beamng_mcp.runtime import Runtime
+
+    mock_server(
+        monkeypatch,
+        lambda _: {"isError": False, "content": [{"type": "text", "text": "{}"}]},
+    )
+    runtime = Runtime(Settings(workspace={"root": tmp_path / "workspace"}))
+    await runtime.native.inspect(NativeSnapshot(action="get_status"))
+    http_client = runtime.native._client
+    assert http_client is not None
+    assert http_client.is_closed is False
+
+    await runtime.shutdown()
+
+    assert http_client.is_closed is True
+    assert runtime.native._client is None
+    assert runtime.native._initialized is False

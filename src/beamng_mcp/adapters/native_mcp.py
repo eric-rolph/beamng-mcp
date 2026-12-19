@@ -42,10 +42,33 @@ class NativeMCPClient:
     def __init__(self, settings: NativeMCPSettings) -> None:
         self.settings = settings
         self._lock = asyncio.Lock()
+        self._client: httpx.AsyncClient | None = None
         self._sequence = 0
         self._initialized = False
         self.server_info: dict[str, Any] = {}
         self.protocol_version = "2025-11-25"
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                trust_env=False,
+                follow_redirects=False,
+                timeout=self.settings.timeout_seconds,
+            )
+        return self._client
+
+    def _reset_session(self) -> None:
+        self._initialized = False
+        self.server_info = {}
+        self.protocol_version = "2025-11-25"
+
+    async def aclose(self) -> None:
+        async with self._lock:
+            client = self._client
+            self._client = None
+            self._reset_session()
+            if client is not None and not client.is_closed:
+                await client.aclose()
 
     async def _rpc(
         self, method: str, params: dict[str, Any], *, notification: bool = False
@@ -59,39 +82,38 @@ class NativeMCPClient:
             del request["id"]
         try:
             async with asyncio.timeout(self.settings.timeout_seconds):
-                async with httpx.AsyncClient(
-                    trust_env=False, follow_redirects=False, timeout=self.settings.timeout_seconds
-                ) as client:
-                    async with client.stream(
-                        "POST",
-                        self.settings.url,
-                        json=request,
-                        headers={
-                            "Accept": "application/json, text/event-stream",
-                            "MCP-Protocol-Version": self.protocol_version,
-                        },
-                    ) as response:
-                        response.raise_for_status()
-                        if notification:
-                            if response.status_code != 202:
-                                raise NativeMCPError(
-                                    "Official MCP did not accept initialization notification"
-                                )
-                            return {}
-                        if (
-                            response.headers.get("content-type", "").split(";")[0]
-                            != "application/json"
-                        ):
-                            raise NativeMCPError("Official BeamNG MCP must return application/json")
-                        chunks = bytearray()
-                        async for chunk in response.aiter_bytes(chunk_size=65536):
-                            chunks.extend(chunk)
-                            if len(chunks) > self.settings.max_response_bytes:
-                                raise NativeMCPError(
-                                    "Official MCP response exceeds configured byte limit"
-                                )
+                client = self._get_client()
+                async with client.stream(
+                    "POST",
+                    self.settings.url,
+                    json=request,
+                    headers={
+                        "Accept": "application/json, text/event-stream",
+                        "MCP-Protocol-Version": self.protocol_version,
+                    },
+                ) as response:
+                    response.raise_for_status()
+                    if notification:
+                        if response.status_code != 202:
+                            raise NativeMCPError(
+                                "Official MCP did not accept initialization notification"
+                            )
+                        return {}
+                    if (
+                        response.headers.get("content-type", "").split(";")[0]
+                        != "application/json"
+                    ):
+                        raise NativeMCPError("Official BeamNG MCP must return application/json")
+                    chunks = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
+                        chunks.extend(chunk)
+                        if len(chunks) > self.settings.max_response_bytes:
+                            raise NativeMCPError(
+                                "Official MCP response exceeds configured byte limit"
+                            )
             payload = json.loads(chunks)
         except (httpx.HTTPError, TimeoutError) as exc:
+            self._reset_session()
             raise NativeMCPError(
                 f"Official BeamNG MCP unavailable at {self.settings.url}: {type(exc).__name__}. "
                 "Enable MCP server in BeamNG Options > Advanced and check its port."
@@ -105,6 +127,7 @@ class NativeMCPClient:
         ):
             raise NativeMCPError("Official MCP returned a mismatched JSON-RPC response")
         if "error" in payload:
+            self._reset_session()
             raise NativeMCPError(f"Official MCP protocol error: {str(payload['error'])[:1000]}")
         result = payload.get("result")
         if not isinstance(result, dict):

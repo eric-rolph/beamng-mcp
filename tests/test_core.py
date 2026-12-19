@@ -11,7 +11,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from beamng_mcp.autodetect import Installation, find_user
-from beamng_mcp.config import Settings, WorkspaceSettings
+from beamng_mcp.config import LuaSettings, Settings, WorkspaceSettings
 from beamng_mcp.errors import ConflictError, SafetyInterlockError, WorkspaceError
 from beamng_mcp.installer import discover_lua_token, install_lua_bridge
 from beamng_mcp.models import ConnectionStatus, MapObjectMutation, MapObjectPatch, ModFileWrite
@@ -68,6 +68,22 @@ def test_safety_lease_and_existing_map_edit_gates_are_strict(
     monkeypatch.setenv("BEAMNG_MCP_ALLOW_EXISTING_MAP_OBJECT_EDITS", "true")
     loaded = Settings.load()
     assert loaded.workspace.allow_existing_map_object_edits is True
+
+
+def test_lua_settings_heartbeat_interval_config_and_derivation() -> None:
+    defaults = LuaSettings()
+    assert defaults.heartbeat_timeout_seconds == 20.0
+    assert defaults.heartbeat_interval_seconds == 5.0
+
+    assert LuaSettings(heartbeat_timeout_seconds=12.0).heartbeat_interval_seconds == 3.0
+    assert LuaSettings(heartbeat_timeout_seconds=4.0).heartbeat_interval_seconds == 1.0
+    assert LuaSettings(heartbeat_timeout_seconds=2.0).heartbeat_interval_seconds == 0.5
+
+    explicit = LuaSettings(heartbeat_interval_seconds=0.75, heartbeat_timeout_seconds=2.0)
+    assert explicit.heartbeat_interval_seconds == 0.75
+
+    with pytest.raises(ValidationError, match="heartbeat_interval_seconds"):
+        LuaSettings(heartbeat_interval_seconds=2.0, heartbeat_timeout_seconds=2.0)
 
 
 def test_user_folder_uses_post_037_current_layout_even_before_first_launch(

@@ -816,3 +816,61 @@ async def test_shutdown_stops_active_autonomy_before_waiting_for_static_job() ->
 
     release_job.set()
     await asyncio.wait_for(shutdown_task, timeout=0.5)
+
+
+@pytest.mark.asyncio
+async def test_lease_renewal_loop_clamps_sleep_near_deadline_before_engine_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, lua, autonomy, _simulator, _events = await lease_runtime()
+    runtime.settings.lua.safety_lease_seconds = 1.0
+    lua.arm_expires = 0.5
+    now = [100.0]
+    sleep_calls: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(delay: float) -> None:
+        if asyncio.current_task() is runtime._lease_task:
+            sleep_calls.append(delay)
+            now[0] += delay
+            await real_sleep(0)
+            return
+        await real_sleep(delay)
+
+    monkeypatch.setattr("beamng_mcp.runtime.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("beamng_mcp.runtime.asyncio.sleep", fake_sleep)
+
+    await runtime.autonomy_start(AutonomyStart(vehicle_id="ego", mode="vision-lane"))
+    await asyncio.wait_for(autonomy.stop_event.wait(), timeout=0.5)
+
+    assert len(sleep_calls) == 2
+    assert sleep_calls[0] == pytest.approx(1.0 / 3.0)
+    assert sleep_calls[1] == pytest.approx(0.5 - 0.05 - (1.0 / 3.0))
+    assert now[0] < 100.5
+    assert "No recent successful BeamNG control" in (
+        runtime.autonomy_status().engine_deadman_last_error or ""
+    )
+
+
+@pytest.mark.asyncio
+async def test_engine_lease_control_is_authorized_enforces_safety_margin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime, lua, _autonomy, _simulator, _events = await lease_runtime()
+    now = [200.0]
+    monkeypatch.setattr("beamng_mcp.runtime.time.monotonic", lambda: now[0])
+    lua.arm_expires = 0.5
+
+    await runtime.autonomy_start(AutonomyStart(vehicle_id="ego", mode="vision-lane"))
+    try:
+        # Deadline is 200.5; margin is 0.05 (cutoff at 200.45).
+        now[0] = 200.40
+        assert runtime._engine_lease_control_is_authorized() is True
+
+        now[0] = 200.45
+        assert runtime._engine_lease_control_is_authorized() is False
+
+        now[0] = 200.47
+        assert runtime._engine_lease_control_is_authorized() is False
+    finally:
+        await runtime.autonomy_stop(reason="test_cleanup")

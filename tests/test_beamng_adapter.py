@@ -1896,6 +1896,115 @@ async def test_vehicle_state_falls_back_to_the_builtin_state_sensor(
 
 
 @pytest.mark.asyncio
+async def test_vehicle_state_caches_get_states_unsupported_on_retail_drive(
+    tmp_path: Path,
+) -> None:
+    class RetailStateApi(FakeVehiclesApi):
+        def __init__(self) -> None:
+            super().__init__()
+            self.get_states_calls = 0
+
+        def get_states(self, _vehicle_ids: list[str]) -> dict[str, dict]:
+            self.get_states_calls += 1
+            raise RuntimeError("ScenarioUpdate is unavailable in retail Drive")
+
+    class RetailBng(FakeBng):
+        def tech_enabled(self) -> bool:
+            return False
+
+    class BuiltinSensors:
+        def __init__(self) -> None:
+            self.data = {
+                "state": {
+                    "pos": (1.0, 2.0, 3.0),
+                    "dir": (0.0, 1.0, 0.0),
+                    "vel": (3.0, 4.0, 0.0),
+                }
+            }
+            self.poll_calls: list[str] = []
+
+        def poll(self, name: str) -> None:
+            self.poll_calls.append(name)
+
+    vehicle = FakeVehicle()
+    vehicle.sensors = BuiltinSensors()  # type: ignore[attr-defined]
+    vehicles_api = RetailStateApi()
+    adapter = BeamNGpyAdapter(BeamNGSettings(), tmp_path)
+    adapter._connected = True
+    adapter._bng = RetailBng(  # type: ignore[assignment]
+        scenario=FakeScenarioApi(vehicle),
+        vehicles=vehicles_api,
+    )
+
+    try:
+        for _ in range(4):
+            state = await adapter.vehicle_state("ego")
+            assert state.speed_mps == 5.0
+        listed = await adapter.list_vehicles()
+        assert listed[0].speed_mps == 5.0
+
+        assert vehicles_api.get_states_calls == 1
+        assert adapter._supports_get_states is False
+        assert adapter._tech_enabled is False
+        assert vehicle.sensors.poll_calls == ["state"] * 5  # type: ignore[attr-defined]
+        assert adapter._last_error is None
+
+        adapter._forget_connection()
+        assert adapter._supports_get_states is True
+        assert adapter._tech_enabled is None
+    finally:
+        adapter._executor.shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_vehicle_state_does_not_cache_get_states_fallback_on_tech_build(
+    tmp_path: Path,
+) -> None:
+    class FlakyTechStateApi(FakeVehiclesApi):
+        def __init__(self) -> None:
+            super().__init__()
+            self.get_states_calls = 0
+
+        def get_states(self, _vehicle_ids: list[str]) -> dict[str, dict]:
+            self.get_states_calls += 1
+            if self.get_states_calls == 1:
+                raise RuntimeError("transient timeout")
+            return {"ego": {"pos": (4.0, 5.0, 6.0), "vel": (0.0, 0.0, 0.0)}}
+
+    class TechBng(FakeBng):
+        def tech_enabled(self) -> bool:
+            return True
+
+    class BuiltinSensors:
+        def __init__(self) -> None:
+            self.data = {"state": {"pos": (1.0, 2.0, 3.0), "vel": (0.0, 0.0, 0.0)}}
+
+        def poll(self, _name: str) -> None:
+            return None
+
+    vehicle = FakeVehicle()
+    vehicle.sensors = BuiltinSensors()  # type: ignore[attr-defined]
+    vehicles_api = FlakyTechStateApi()
+    adapter = BeamNGpyAdapter(BeamNGSettings(), tmp_path)
+    adapter._connected = True
+    adapter._bng = TechBng(  # type: ignore[assignment]
+        scenario=FakeScenarioApi(vehicle),
+        vehicles=vehicles_api,
+    )
+
+    try:
+        first = await adapter.vehicle_state("ego")
+        assert first.position == (1.0, 2.0, 3.0)
+        assert adapter._supports_get_states is True
+
+        second = await adapter.vehicle_state("ego")
+        assert second.position == (4.0, 5.0, 6.0)
+        assert vehicles_api.get_states_calls == 2
+    finally:
+        adapter._executor.shutdown(wait=True)
+
+
+@pytest.mark.asyncio
 async def test_service_brake_wins_over_throttle(tmp_path: Path) -> None:
     adapter = BeamNGpyAdapter(BeamNGSettings(), tmp_path)
     fake = FakeVehicle()
@@ -2139,6 +2248,31 @@ def test_large_sensor_payloads_become_local_artifacts(tmp_path: Path) -> None:
     assert len(artifacts) == 2
     assert all(Path(path).is_file() for path in artifacts)
     adapter._executor.shutdown(wait=True)
+
+
+def test_serialize_reading_preserves_prior_captures_with_unique_paths(tmp_path: Path) -> None:
+    adapter = BeamNGpyAdapter(BeamNGSettings(), tmp_path)
+    try:
+        first_raw = {
+            "colour": Image.fromarray(np.zeros((4, 4, 3), dtype=np.uint8)),
+            "points": np.zeros((5000, 1), dtype=np.float32),
+        }
+        second_raw = {
+            "colour": Image.fromarray(np.full((4, 4, 3), 255, dtype=np.uint8)),
+            "points": np.ones((5000, 1), dtype=np.float32),
+        }
+        first_data, first_artifacts = adapter._serialize_reading("camera", first_raw)
+        second_data, second_artifacts = adapter._serialize_reading("camera", second_raw)
+
+        all_paths = first_artifacts + second_artifacts
+        assert len(all_paths) == 4
+        assert len(set(all_paths)) == 4
+        assert np.asarray(Image.open(first_data["colour"]["path"])).max() == 0
+        assert np.asarray(Image.open(second_data["colour"]["path"])).min() == 255
+        assert np.load(first_data["points"]["path"]).max() == 0.0
+        assert np.load(second_data["points"]["path"]).min() == 1.0
+    finally:
+        adapter._executor.shutdown(wait=True)
 
 
 @pytest.mark.asyncio

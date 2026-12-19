@@ -91,8 +91,21 @@ class LuaSettings(BaseModel):
     token: SecretStr | None = None
     request_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     max_message_bytes: int = Field(default=1_048_576, ge=4096, le=16_777_216)
+    heartbeat_timeout_seconds: float = Field(default=20.0, gt=0, le=120.0)
+    heartbeat_interval_seconds: float | None = Field(default=None, gt=0, le=30.0)
     safety_lease_seconds: float = Field(default=1.0, ge=0.25, le=5.0)
     safety_startup_grace_seconds: float = Field(default=5.0, ge=0.25, le=5.0)
+
+    @model_validator(mode="after")
+    def resolve_heartbeat_interval(self) -> LuaSettings:
+        if self.heartbeat_interval_seconds is None:
+            derived = min(5.0, max(0.5, self.heartbeat_timeout_seconds / 4.0))
+            self.heartbeat_interval_seconds = min(derived, self.heartbeat_timeout_seconds * 0.5)
+        elif self.heartbeat_interval_seconds >= self.heartbeat_timeout_seconds:
+            raise ValueError(
+                "heartbeat_interval_seconds must be less than heartbeat_timeout_seconds"
+            )
+        return self
 
     @field_validator("url")
     @classmethod

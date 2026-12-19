@@ -178,10 +178,18 @@ class LuaBridgeClient:
             with contextlib.suppress(Exception):
                 await ws.close()
 
+    def _heartbeat_interval_seconds(self) -> float:
+        configured = getattr(self.settings, "heartbeat_interval_seconds", None)
+        if configured is not None:
+            return float(configured)
+        timeout = float(getattr(self.settings, "heartbeat_timeout_seconds", 20.0))
+        return min(min(5.0, max(0.5, timeout / 4.0)), timeout * 0.5)
+
     async def _heartbeat_loop(self, ws: ClientConnection) -> None:
+        interval = self._heartbeat_interval_seconds()
         try:
             while True:
-                await asyncio.sleep(5.0)
+                await asyncio.sleep(interval)
                 if self._ws is not ws:
                     return
                 await self._call_connected("ping", {})
@@ -235,7 +243,7 @@ class LuaBridgeClient:
         try:
             return validator(result)
         except ValidationError:
-            cancellation_requested = await self._close_uncertain_trigger_mutation(
+            cancellation_requested = await self._close_uncertain_peer(
                 ws,
                 method=method,
                 reason="strict typed response validation failed",
@@ -268,27 +276,47 @@ class LuaBridgeClient:
         self._pending[request_id] = (method, future)
         started = time.perf_counter()
         send_started = False
+        send_completed = False
         try:
-            async with self._send_lock:
-                send_started = True
-                await ws.send(encoded)
+            async with asyncio.timeout(self.settings.request_timeout_seconds):
+                async with self._send_lock:
+                    send_started = True
+                    await ws.send(encoded)
+                    send_completed = True
             async with asyncio.timeout(self.settings.request_timeout_seconds):
                 response = await future
         except asyncio.CancelledError:
-            if method in TRIGGER_MUTATION_METHODS and send_started:
-                await self._close_uncertain_trigger_mutation(
+            if (method in TRIGGER_MUTATION_METHODS and send_started) or (
+                send_started and not send_completed
+            ):
+                await self._close_uncertain_peer(
                     ws,
                     method=method,
-                    reason="request cancelled after send started",
+                    reason=(
+                        "request cancelled after send started"
+                        if send_completed
+                        else "request cancelled during send"
+                    ),
                 )
             raise
         except TimeoutError as exc:
+            if not send_completed:
+                cancellation_requested = await self._close_uncertain_peer(
+                    ws,
+                    method=method,
+                    reason="send timed out",
+                )
+                if cancellation_requested:
+                    raise asyncio.CancelledError from None
+                raise LuaBridgeError(f"Lua bridge request {method!r} send timed out") from exc
             if method in TRIGGER_MUTATION_METHODS:
-                await self._close_uncertain_trigger_mutation(
+                cancellation_requested = await self._close_uncertain_peer(
                     ws,
                     method=method,
                     reason="response timed out after send",
                 )
+                if cancellation_requested:
+                    raise asyncio.CancelledError from None
             raise LuaBridgeError(f"Lua bridge request {method!r} timed out") from exc
         finally:
             self._pending.pop(request_id, None)
@@ -304,7 +332,7 @@ class LuaBridgeClient:
         result = response.get("result", {})
         return result if isinstance(result, dict) else {"result": result}
 
-    async def _close_uncertain_trigger_mutation(
+    async def _close_uncertain_peer(
         self,
         ws: ClientConnection,
         *,

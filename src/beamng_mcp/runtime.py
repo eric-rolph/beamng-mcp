@@ -244,10 +244,14 @@ class Runtime:
                     await self.autonomy.shutdown()
             except Exception as exc:
                 failures.append(f"autonomy: {type(exc).__name__}: {exc}")
-            for label, cleanup in (
+            cleanups: list[tuple[str, Callable[[], Awaitable[None]]]] = [
                 ("Lua bridge", self.lua.close),
                 ("BeamNGpy", self.simulator.shutdown),
-            ):
+            ]
+            native = getattr(self, "native", None)
+            if native is not None:
+                cleanups.append(("Native MCP", native.aclose))
+            for label, cleanup in cleanups:
                 try:
                     await cleanup()
                 except Exception as exc:
@@ -329,7 +333,7 @@ class Runtime:
             self._lease_engine_armed
             and self._lease_control_authorized
             and deadline is not None
-            and time.monotonic() < deadline - 0.02
+            and time.monotonic() < deadline - 0.05
         )
 
     def _invalidate_pending_autonomy_start(self) -> None:
@@ -526,7 +530,13 @@ class Runtime:
         interval = max(0.05, min(self.settings.lua.safety_lease_seconds / 3.0, 0.5))
         try:
             while self._lease_id is not None:
-                await asyncio.sleep(interval)
+                deadline = self._lease_expires_monotonic
+                sleep_duration = (
+                    min(interval, max(0.01, (deadline - 0.05) - time.monotonic()))
+                    if deadline is not None
+                    else interval
+                )
+                await asyncio.sleep(sleep_duration)
                 if not self.autonomy.running:
                     await self._handle_lease_failure(
                         "Autonomy stopped while engine lease was armed"
