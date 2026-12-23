@@ -9,6 +9,27 @@ optimizes for one Windows workstation running BeamNG and GPU inference together.
 
 ## Components
 
+This diagram covers the BeamNGpy, Lua bridge and Blender paths. The official in-game MCP server is a
+separate loopback connection, described in [Official MCP comparison](OFFICIAL_MCP_PARITY.md).
+
+```mermaid
+flowchart LR
+  AI["AI client"] <-->|"MCP: stdio or authenticated loopback HTTP"| MCP["Python MCP adapter"]
+  MCP --> APP["Typed application services"]
+  APP --> BNGPY["BeamNGpy adapter\nserialized worker thread"]
+  APP -->|"arm / renew / disarm safety lease"| WS["Private WebSocket client\nJSON schema v1"]
+  APP --> MODS["Confined mod workspace\nand job manager"]
+  AI -->|"orchestrates peer MCP"| BLENDER["Blender MCP\nreviewed exporter only"]
+  BLENDER --> STAGE["Expiring one-use handoff\nDAE + hashed structure evidence"]
+  STAGE --> APP
+  BNGPY <-->|"MessagePack + shared memory"| GAME["BeamNG.tech / BeamNG.drive"]
+  WS <-->|"127.0.0.1 only"| LUA["Custom GELua extension"]
+  LUA <-->|"commands + telemetry"| GAME
+  LUA -->|"lease expiry: AI off + full brake"| GAME
+  BNGPY --> VISION["Local perception + controller\n10–30 Hz, watchdog protected"]
+  VISION --> BNGPY
+```
+
 ### MCP adapter
 
 `mcp_adapter.py` is the only package module coupled to FastMCP v1. It declares tools, resources,

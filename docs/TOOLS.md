@@ -100,6 +100,9 @@ recycled numeric ID cannot adopt prior authority. A mismatched record is a non-a
 tombstone: it blocks bridge reload until exact managed deletion proves its ID and name absent or
 the mission changes.
 
+`BeamNGTrigger` and `ParticleEmitterNode` have a narrow read-only generic inspection path for
+packaged-scene validation. They remain excluded from generic create/update/delete.
+
 The trigger API is not a wrapper around generic scene fields. `map_trigger_create` returns a
 disabled draft identified by an opaque `trg_...` handle. `map_trigger_update(enabled=true)` creates
 an ephemeral `BeamNGTrigger`; setting `enabled=false` deletes that engine object while retaining

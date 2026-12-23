@@ -67,7 +67,8 @@ options as the exporter.
 ### Native MCP on current retail builds
 
 `beamng-mcp native-check --json` performs three read-only queries plus catalog validation against
-the configured running game. It does not launch a game or test legacy BeamNGpy.
+the configured running game. It does not launch a game or test legacy BeamNGpy. It returns exit code
+1 when the server is unavailable or supported actions are missing.
 
 For the full native action gauntlet, configure the three `BEAMNG_MCP_TEST_BEAMNG_*` paths below,
 using a sentinel-marked test root, then run **serially**:
