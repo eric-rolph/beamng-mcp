@@ -63,8 +63,8 @@ particular BeamNG map is expected; fine-tune or replace the model for serious ev
 
 `beamng-mcp doctor --json` reports the installed PyTorch CUDA status, ONNX Runtime's advertised
 providers, and whether the installed CUDA/TensorRT provider libraries can actually load their
-dependencies. The CUDA 12.8 Windows profile constrains `onnxruntime-gpu` below 1.27 because ONNX
-Runtime 1.27 removed CUDA 12 support. Require
+dependencies. The locked Windows profile pairs CUDA 13.0 PyTorch wheels with `onnxruntime-gpu`
+1.32, because ONNX Runtime 1.27 and later need CUDA 13. Require
 `provider_libraries.CUDAExecutionProvider.loadable=true` before a CUDA run. Provider-library
 readiness still does not prove that a particular model initialized; confirm the active provider in
 `autonomy_status` after backend warmup. TensorRT commonly remains advertised but not loadable until
@@ -135,7 +135,9 @@ the controller suitable for a real vehicle, cannot brake a frozen game process, 
 replace an operator-controlled stop path.
 
 The standalone `vehicle_control` tool is deliberately outside the automated-run lease. It sends a
-complete one-shot input and BeamNG may retain that input until a later control command. It is
+complete one-shot input and BeamNG may retain that input until a later control command. Its default
+ADAS arbitration preserves local-driver priority; `is_adas=false` intentionally bypasses that
+arbitration and is reserved for isolated automation sessions. It is
 blocked while autonomy is starting or active, but callers remain responsible for sending a neutral
 or braking follow-up.
 
