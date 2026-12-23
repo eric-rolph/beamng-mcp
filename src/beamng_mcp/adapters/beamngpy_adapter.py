@@ -845,7 +845,10 @@ class BeamNGpyAdapter:
         bng = self._require()
         if self._supports_get_states:
             try:
-                return await self._call(bng.vehicles.get_states, vehicle_ids)
+                states: dict[str, dict[str, Any]] = await self._call(
+                    bng.vehicles.get_states, vehicle_ids
+                )
+                return states
             except SimulatorConnectionError as batch_error:
                 states = await self._poll_builtin_vehicle_states(
                     vehicle_ids, batch_error=batch_error
@@ -1101,13 +1104,14 @@ class BeamNGpyAdapter:
     async def teleport_vehicle(self, command: VehicleTeleport) -> bool:
         bng = self._require()
         vehicle = await self._vehicle(command.vehicle_id)
-        return await self._call(
+        teleported: bool = await self._call(
             bng.vehicles.teleport,
             vehicle,
             command.position,
             command.rotation,
             command.reset,
         )
+        return teleported
 
     async def configure_ai(self, config: VehicleAIConfig) -> None:
         vehicle = await self._vehicle(config.vehicle_id)
@@ -1324,14 +1328,18 @@ class BeamNGpyAdapter:
     async def road_network(
         self, *, include_edges: bool = True, drivable_only: bool = True
     ) -> dict[str, Any]:
-        return await self._call(
+        network: dict[str, Any] = await self._call(
             self._require().scenario.get_road_network,
             include_edges=include_edges,
             drivable_only=drivable_only,
         )
+        return network
 
     async def road_edges(self, road_id: str) -> list[dict[str, Any]]:
-        return await self._call(self._require().scenario.get_road_edges, road_id)
+        edges: list[dict[str, Any]] = await self._call(
+            self._require().scenario.get_road_edges, road_id
+        )
+        return edges
 
     async def find_objects(self, class_name: str) -> list[dict[str, Any]]:
         objects = await self._call(self._require().scenario.find_objects_class, class_name)
