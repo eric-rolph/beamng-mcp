@@ -99,10 +99,7 @@ class NativeMCPClient:
                                 "Official MCP did not accept initialization notification"
                             )
                         return {}
-                    if (
-                        response.headers.get("content-type", "").split(";")[0]
-                        != "application/json"
-                    ):
+                    if response.headers.get("content-type", "").split(";")[0] != "application/json":
                         raise NativeMCPError("Official BeamNG MCP must return application/json")
                     chunks = bytearray()
                     async for chunk in response.aiter_bytes(chunk_size=65536):

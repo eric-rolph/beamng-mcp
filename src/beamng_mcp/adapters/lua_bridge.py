@@ -342,6 +342,12 @@ class LuaBridgeClient:
         """Finish peer cleanup before propagating timeout or cancellation."""
 
         self._last_error = f"{method} outcome unknown: {reason}; connection closed fail-safe"
+        # The heartbeat gets here when its own ping stalls. The close runs in a separate
+        # task, so _close_socket cannot tell that the heartbeat is waiting for it, and
+        # would cancel and await it: each would then wait for the other forever. Detach
+        # it first; it stops by itself once the socket is gone.
+        if self._heartbeat_task is asyncio.current_task():
+            self._heartbeat_task = None
         closing = asyncio.create_task(self._close_socket(expected_ws=ws))
         cancellation_requested = False
         while not closing.done():
