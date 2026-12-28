@@ -24,7 +24,7 @@ classifiers = [
 ]
 dependencies = [
   "anyio>=4.8,<5",
-  "beamngpy>=1.35.1,<1.38",
+  "beamngpy>=1.35.1,<1.39",
   "httpx>=0.28,<1",
   "mcp[cli]>=1.28.1,<2",
   "numpy>=1.26,<3",
